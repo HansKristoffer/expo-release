@@ -44,11 +44,44 @@ describe('runInherited', () => {
 			'echo queued; echo "Credentials are not set up." >&2; exit 1'
 		]).catch((e) => e)
 		expect(error).toBeInstanceOf(CommandError)
-		expect(error.message).toContain('(output above)')
+		expect(error.message).toContain('(full output above)')
 		expect([...error.tail].sort()).toEqual([
 			'Credentials are not set up.',
 			'queued'
 		])
+	})
+})
+
+describe('a failed runInherited command', () => {
+	// eas fingerprint:generate in Geysier/gey-mono run 46268957844: the app
+	// config error on stdout, eas-cli's own wrapper last on stderr.
+	const script = [
+		'seq 1 50',
+		'echo "Error reading Expo config at app.config.ts:"',
+		'echo "EXPO_PUBLIC_API_URL is not set."',
+		'echo "    Error: fingerprint:generate command failed." >&2',
+		'exit 1'
+	].join('; ')
+
+	test('names the cause from stdout, not only the wrapper on stderr', async () => {
+		const error = await runInherited(['sh', '-c', script]).catch((e) => e)
+
+		expect(error).toBeInstanceOf(CommandError)
+		expect(error.message).toContain(
+			'stderr:\n    Error: fingerprint:generate command failed.'
+		)
+		expect(error.message.split('\n').slice(-2)).toEqual([
+			'Error reading Expo config at app.config.ts:',
+			'EXPO_PUBLIC_API_URL is not set.'
+		])
+	})
+
+	test('keeps 20 lines of each stream: the full output is above it', async () => {
+		const error = await runInherited(['sh', '-c', script]).catch((e) => e)
+
+		expect(error.message).toContain('32 earlier lines omitted')
+		expect(error.message).toContain('\n33\n')
+		expect(error.message).not.toContain('\n32\n')
 	})
 })
 
