@@ -88,12 +88,26 @@ function collect(
 	}
 }
 
+/**
+ * The environment every child gets: process.env as it is now. Bun.spawn
+ * without `env` passes the environment Bun started with instead, so what the
+ * cli sets later (the eas.json profile `env`, TMPDIR) would not reach EAS,
+ * `expo config` or the hooks.
+ */
+function childEnv(): Record<string, string | undefined> {
+	return { ...process.env }
+}
+
 async function spawn(
 	command: string[],
 	echoStdout: boolean,
 	echoStderr = true
 ) {
-	const child = Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe' })
+	const child = Bun.spawn(command, {
+		stdout: 'pipe',
+		stderr: 'pipe',
+		env: childEnv()
+	})
 	// Both streams in arrival order, for the failure tail.
 	const combined: string[] = []
 	const out = collect(
@@ -153,12 +167,22 @@ export async function runSilent(command: string[]): Promise<string> {
 	return stdout
 }
 
-/** Runs a command with its output in the log. Resolves its stdout. */
+/**
+ * Runs a command with its output in the log. Resolves its stdout. A failure
+ * repeats the last lines of both streams, so the end of the log names the
+ * cause even when it scrolled past (eas-cli prints an app config error on
+ * stdout and only its own wrapper on stderr).
+ */
 export async function runInherited(command: string[]): Promise<string> {
-	const { stdout, exitCode, tail } = await spawn(command, true)
+	const { stdout, stderr, exitCode, tail } = await spawn(command, true)
 	if (exitCode !== 0) {
 		throw new CommandError(
-			`Command failed with exit code ${exitCode}: ${quoteCommand(command)} (output above)`,
+			describeFailure(
+				command,
+				exitCode,
+				{ stderr, stdout },
+				{ lines: ERROR_TAIL_LINES, note: ' (full output above)' }
+			),
 			tail
 		)
 	}
@@ -167,13 +191,13 @@ export async function runInherited(command: string[]): Promise<string> {
 
 const OUTPUT_TAIL_LINES = 100
 
-function tail(output: string): string {
+function tail(output: string, count = OUTPUT_TAIL_LINES): string {
 	const lines = output.trimEnd().split('\n')
-	if (lines.length <= OUTPUT_TAIL_LINES) return lines.join('\n')
-	const omitted = lines.length - OUTPUT_TAIL_LINES
+	if (lines.length <= count) return lines.join('\n')
+	const omitted = lines.length - count
 	return [
 		`... (${omitted} earlier lines omitted)`,
-		...lines.slice(-OUTPUT_TAIL_LINES)
+		...lines.slice(-count)
 	].join('\n')
 }
 
@@ -183,13 +207,18 @@ function tail(output: string): string {
 export function describeFailure(
 	command: string[],
 	exitCode: number,
-	output: { stderr: string; stdout: string }
+	output: { stderr: string; stdout: string },
+	{ lines = OUTPUT_TAIL_LINES, note = '' } = {}
 ): string {
 	const sections = [
-		`Command failed with exit code ${exitCode}: ${quoteCommand(command)}`
+		`Command failed with exit code ${exitCode}: ${quoteCommand(command)}${note}`
 	]
-	if (output.stderr.trim()) sections.push(`stderr:\n${tail(output.stderr)}`)
-	if (output.stdout.trim()) sections.push(`stdout:\n${tail(output.stdout)}`)
+	if (output.stderr.trim()) {
+		sections.push(`stderr:\n${tail(output.stderr, lines)}`)
+	}
+	if (output.stdout.trim()) {
+		sections.push(`stdout:\n${tail(output.stdout, lines)}`)
+	}
 	if (sections.length === 1) sections.push('(no output)')
 	return sections.join('\n')
 }
