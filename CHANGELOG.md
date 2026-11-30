@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.1](https://github.com/HansKristoffer/expo-release/compare/v2.4.0...v2.4.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* pass the eas.json profile env to every EAS command and hook ([#20](https://github.com/HansKristoffer/expo-release/issues/20)) ([f3fa1db](https://github.com/HansKristoffer/expo-release/commit/f3fa1db7b80ea6efbb143342ef52f6d2799fa8ec))
+
 ## [2.4.0](https://github.com/HansKristoffer/expo-release/compare/v2.3.2...v2.4.0) (2026-11-12)
 
 
